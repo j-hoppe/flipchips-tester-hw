@@ -1,0 +1,4 @@
+(fp_lib_table
+  (version 7)
+  (lib (name "Stearns")(type "KiCad")(uri "$(KIPRJMOD)/Stearns.pretty")(options "")(descr ""))
+)

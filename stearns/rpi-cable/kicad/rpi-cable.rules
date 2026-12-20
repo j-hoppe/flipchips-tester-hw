@@ -1,0 +1,131 @@
+
+(rules PCB rpi-cable
+  (snap_angle 
+    fortyfive_degree
+  )
+  (autoroute_settings
+    (fanout off)
+    (autoroute on)
+    (postroute on)
+    (vias on)
+    (via_costs 50)
+    (plane_via_costs 5)
+    (start_ripup_costs 100)
+    (start_pass_no 438)
+    (layer_rule F.Cu
+      (active on)
+      (preferred_direction vertical)
+      (preferred_direction_trace_costs 1.8)
+      (against_preferred_direction_trace_costs 3.2)
+    )
+    (layer_rule In1.Cu
+      (active off)
+      (preferred_direction horizontal)
+      (preferred_direction_trace_costs 1.0)
+      (against_preferred_direction_trace_costs 1.7)
+    )
+    (layer_rule In2.Cu
+      (active off)
+      (preferred_direction vertical)
+      (preferred_direction_trace_costs 1.0)
+      (against_preferred_direction_trace_costs 2.4)
+    )
+    (layer_rule B.Cu
+      (active on)
+      (preferred_direction horizontal)
+      (preferred_direction_trace_costs 1.8)
+      (against_preferred_direction_trace_costs 2.5)
+    )
+  )
+  (rule
+    (width 300.0)
+    (clear 200.0)
+    (clear 150.0 (type smd_to_turn_gap))
+    (clear 50.0 (type smd_smd))
+  )
+  (padstack "Via[0-3]_600:300_um"
+    (shape
+      (circle F.Cu 600.0 0.0 0.0)
+    )
+    (shape
+      (circle In1.Cu 600.0 0.0 0.0)
+    )
+    (shape
+      (circle In2.Cu 600.0 0.0 0.0)
+    )
+    (shape
+      (circle B.Cu 600.0 0.0 0.0)
+    )
+    (attach off)
+  )
+  (via 
+    "Via[0-3]_600:300_um" "Via[0-3]_600:300_um" default
+  )
+  (via 
+    "Via[0-3]_600:300_um-kicad_default" "Via[0-3]_600:300_um" "kicad_default"
+  )
+  (via 
+    "Via[0-3]_600:300_um-Supply" "Via[0-3]_600:300_um" Supply
+  )
+  (via 
+    "Via[0-3]_600:300_um-GND,Default" "Via[0-3]_600:300_um" GND,Default
+  )
+  (via_rule
+    default "Via[0-3]_600:300_um"
+  )
+  (via_rule
+    "kicad_default" "Via[0-3]_600:300_um-kicad_default"
+  )
+  (via_rule
+    Supply "Via[0-3]_600:300_um-Supply"
+  )
+  (via_rule
+    GND,Default "Via[0-3]_600:300_um-GND,Default"
+  )
+  (class default
+    (clearance_class default)
+    (via_rule default)
+    (rule
+      (width 300.0)
+    )
+    (circuit 
+      (use_layer F.Cu In1.Cu In2.Cu B.Cu)
+    )
+  )
+  (class "kicad_default"
+    "unconnected-(JRPI1-Pad37)" "unconnected-(JRPI1-Pad27)" "/SI-B{slash}GPIO12" "unconnected-(JRPI1-Pad13)" "/SI-A{slash}GPIO11" "/RESET-N{slash}GPIO8" "/SO-CN{slash}GPIO21" /CLK{slash}GPIO10
+    "unconnected-(JRPI1-Pad31)" "/SO-BN{slash}GPIO20" "unconnected-(JRPI1-Pad5)" "/SO-DN{slash}GPIO22" "/SI-D{slash}GPIO14" "/SO-EN{slash}GPIO23" "/SI-C{slash}GPIO13" "/SO-AN{slash}GPIO19"
+    "unconnected-(JRPI1-Pad26)" "unconnected-(JRPI1-Pad22)" "unconnected-(JRPI1-Pad1)" "unconnected-(JRPI1-Pad28)" "unconnected-(JRPI1-Pad12)" "unconnected-(JRPI1-Pad11)" "unconnected-(JRPI1-Pad3)" "unconnected-(JRPI1-Pad17)"
+    "/CS-N{slash}GPIO9" "unconnected-(JRPI1-Pad29)" "/SI-E{slash}GPIO15" "unconnected-(JRPI1-Pad18)" "unconnected-(JRPI1-Pad36)" "unconnected-(JRPI1-Pad9)" "unconnected-(PC1mirror1-Pad8)" "unconnected-(PC1mirror1-Pad6)"
+    (clearance_class "kicad_default")
+    (via_rule kicad_default)
+    (rule
+      (width 200.0)
+    )
+    (circuit 
+      (use_layer F.Cu In1.Cu In2.Cu B.Cu)
+    )
+  )
+  (class Supply
+    "+5V_LPT" "/+5V_RPI"
+    (clearance_class Supply)
+    (via_rule Supply)
+    (rule
+      (width 400.0)
+    )
+    (circuit 
+      (use_layer F.Cu In1.Cu In2.Cu B.Cu)
+    )
+  )
+  (class GND,Default
+    GND
+    (clearance_class GND,Default)
+    (via_rule GND,Default)
+    (rule
+      (width 400.0)
+    )
+    (circuit 
+      (use_layer F.Cu In1.Cu In2.Cu B.Cu)
+    )
+  )
+)

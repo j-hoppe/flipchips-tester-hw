@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 0)
+  (lib (name "Stearns-eagle-import")(type "KiCad")(uri "${KIPRJMOD}/Stearns-eagle-import.kicad_sym")(options "")(descr ""))
+)

@@ -1,0 +1,86 @@
+<!-- (C) 2026 Joerg Hoppe, written with AI assistance (GitHub Copilot, Claude Fable 5).
+     License: see LICENSE in the flipchiptester repo root. Created 2026-11-01; change history: git. -->
+
+# firmware-jh quirks — findings from the C → C++ port
+
+Collected while porting `firmware-vince/tester.c`, `dos.c`, `conio.c` to the C++
+classes in this directory (2026-10-28). Policy for the port: **behaviour and
+`tester.log` output identical to firmware-vince**, so every oddity below was kept
+unless marked *deviation*. Fixes are a later step; this is the backlog.
+
+Verification: `regress_vs_vince.sh` builds Vince's `tester.c` with a stubbed
+`dos.c` (no GPIO) and feeds the same keystrokes (`1`, file name, `9`) to it and
+to `tester --mock`, for every file in `../../mirrors/so-much-stuff-tester/RasPi/TESTS/`, then diffs the
+two logs (timestamps and banner filtered). Result at port time: **87/87
+identical**. Intentional fixes made since are applied to the firmware-vince log
+by `vince_expected()` in the script, so everything else must still match
+byte for byte — currently Q31 and Q1.
+
+## Fixed (intentional deviations from firmware-vince)
+
+| # | Date | What |
+|---|---|---|
+| Q31 | 2026-10-29 | channel 54 (`BA2`, IC3 GPA2) is a sensed power input, no longer an output driven into `VPP` — details in the table below |
+| Q32 | 2026-10-29 | EOF on stdin ends the program (`stdin closed, exiting`, exit code 2) instead of looping forever on the menu / file-name prompt |
+| Q30 | 2026-10-29 | naming of the device under test: banner `tester - DEC flipchip module tester (Stearns/RPi, firmware-jh)`, diag menu `1`/`2` = `edge finger input/output test` (was "PDP8 card tester", "card edge …") — UI text, outside the regression's parse-flow scope except the banner (filtered) |
+| Q1 | 2026-11-08 | the four probe pullups (channels 72–75, chip 4 bits 4–7) are now actually enabled by default — details in the table below |
+| Q2 | 2026-11-08 | setting the trigger now says `setting test trigger to:` (said "delay") |
+| Q5 | 2026-11-08 | the output loading test accepts files whose outputs are all `'P'` columns (gate matched `'O'` only, the test itself takes every non-`'I'`) |
+| Q8 | 2026-11-08 | diag 6-5 prints the correct bit index (`% 8`, was `% 7`) |
+| Q25 | 2026-11-08 | malformed PINS lines are rejected instead of silently reusing the previous column's values — details in the table below |
+| Q26 | 2026-11-08 | failure-mode analysis rows are labelled distinctly (`LO when 1:` …, were pairwise duplicated) |
+| Q27 | 2026-11-08 | `+`/`-` delay changes during a run persist to the main menu (was a by-value copy) |
+| Q33 | 2026-11-08 | the edge-finger output test (diag `2`) now really drives the walking one — 66 plain fingers as outputs, readback-verified, mismatches flagged; **verified on real hardware** (flipchiptester2 + board) — details in the table below |
+| Q34 | 2026-11-15 | the log file (`Console`) is line-buffered (`setvbuf _IOLBF`): a process killed mid-run keeps every log record up to the kill — needed for the fctpin evidence log (R7) of a cocotb run whose vvp dies; output content unchanged |
+
+## Kept bugs / oddities (candidates for fixing)
+
+| # | Where (firmware-jh) | Origin (tester.c) | What |
+|---|---|---|---|
+| Q1 | `PinMap::default_pullups()` | `set_default_pullups()` | `data_out[off] &= mask` where `\|=` is clearly intended → the four probe pullups (channels 72–75, `CH_PROBE_1..4` = chip 4 bits 4–7) were **never enabled** (the array is all-zero before the loop, so `&=` is a no-op). Affected `ModuleTest::pullup` defaults, `TesterHw::init_and_verify_power()` and the diag probe/edge-finger pullup setup. **Fixed 2026-11-08:** `\|=` as evidently intended; the probes now get their MCP23S17 internal ~100 k pullups. Side effect: the `pullup bits (1=pullup)` summary word 5 gains `0x00F0` for every loaded test file — `regress_vs_vince.sh` normalises exactly that (`vince_expected()`), everything else still matches byte for byte (re-run 2026-11-08 on the Pi 3B: 87/87). |
+| Q2 | `MainMenu::set_test_trigger()` | main menu `'3'` | Success message says `setting test delay to:` when setting the **trigger**. **Fixed 2026-11-08:** says `setting test trigger to:` (menu `'3'` is outside the regression's parse flow). |
+| Q3 | `MainMenu::set_test_delay()`, `set_test_trigger()` | main menu `'2'`,`'3'` | `sprintf(buf, "could not 'sscanf(...\"%u\"..)\r\n")` with **no argument** → undefined behaviour, prints a garbage number. *Deviation:* the port prints the literal `%u` (cannot reproduce garbage). |
+| Q4 | `DiagsMenu::register_tests()` case `'5'` vs `'3'`,`'6'`; `TestRunner::print_registers()` | `do_diags()` | Register address pair printed as `reg/reg+1` in diag 6-5 but `reg+1/reg` everywhere else. |
+| Q5 | `MainMenu::start_run()` vs `TestRunner::output_load_test()` | main `'5'` | The gate requires a column with direction `'O'`; the test itself treats every non-`'I'` column (`'O'` **and** `'P'`) as an output. A file with only `'P'` outputs is refused although the test would work. **Fixed 2026-11-08:** the gate accepts every non-`'I'` column, matching the test. |
+| Q6 | `CmdLine` | `main()` | `if (argc != 1) exit(1);` — any argument made the program exit silently. *Deviation:* replaced by real option parsing (`tester -h`). |
+| Q7 | `MainMenu::load_test_file()` | main `'1'` | Path is `"tests\"` + name, then `_strupr()` maps `\`→`/` and uppercases **everything** → `TESTS/NAME`. Port: `<tests_dir>/` + `strupr(name)`; identical for the default `-t TESTS`, but a user-given `-t` directory is *not* uppercased (*deviation*, intended). |
+| Q8 | `DiagsMenu::spi_functions()` case `'5'` | `do_diags()` | Bit number printed as `7 - (index % 7)` — should be `% 8`; the printed bit index is wrong for every 8th pattern. **Fixed 2026-11-08:** `% 8` (diag menu, outside the regression). |
+| Q9 | `RunMenu::print_start_menu()` | `run_a_test()` | Menu line `" G      go (run tests"` lacks the closing `)`. |
+| Q10 | `MainMenu::set_test_delay()`, `set_test_trigger()` | main `'2'`,`'3'` | `test_delay must be 0 to 100)` / `test_trigger must be 1 to %u)` — stray `)`. |
+| Q11 | `MainMenu::load_test_file()` | main `'1'` | `fopen()`'d test file was **never closed** (one fd leaked per load). *Deviation:* port calls `fclose()`; no output change. |
+| Q12 | `Bcm2835Gpio::Bcm2835Gpio()` | `dos.c: dos_bcm2835()` | Return value of `bcm2835_init()` ignored; without `/dev/gpiomem` access the first register read dereferenced `MAP_FAILED` and crashed. *Deviation:* port prints `FATAL ERROR: bcm2835_init() failed …` and exits 1. |
+| Q13 | `main.cpp` | `main()` | Banner version line is `firmware-jh C++ port of $Id: tester.c 5169 …` instead of the bare `$Id` line (*deviation*, intended). |
+| Q14 | `TstReader::read()` summary | `read_test()` | One `printf("\r\n")` goes to **stdout only**, not to the log (all other output is teed). Kept verbatim. |
+| Q15 | `TstReader`, `Console::MAX_STRING` | `MAX_STRING 120`, `MAX_LINES 30000`, `MAX_STEPS 10000` | Fixed limits kept (a `std::vector` would not need them) because `z_really_big.tst` relies on the "too many test steps" error. Lines longer than 119 characters are split by `fgets()` into several "lines". |
+| Q16 | `TstReader::read()` direction block | `read_test()` | The direction line is `_strupr()`'d **before** it is stored in `source_lines`, all other lines are stored verbatim. |
+| Q17 | `Step::source_line` | `read_test()` | Comment/blank lines between two steps are attributed to the *following* step (that is what the `C` comment printout shows). |
+| Q18 | `TstReader::read()` step decode | `read_test()` | On a bad character in a step the parser sets the error flag but **keeps reading** until `END`/EOF, printing every further line, and only then rejects the file. |
+| Q19 | `GpioLptIo` | `dos.c` | "Tricky inverted inversion" (`val ^= ~lp_invert[i]`) compensating the removed LS06, and the doubled `bcm2835_gpio_write_mask()` used as a delay — kept bit-for-bit; the whole LPT-over-GPIO timing depends on it. **Consequence found 2026-11-15:** the data-port read-back is inverted too, so `LptPort::init()` (read back, re-output) flips every output for a moment — a RESET_N low pulse that clears the MCP23S17 latches. Harmless for `tester` (a reset follows anyway), fatal for an fctpin aux-only session that must keep the latched verdict lamps → new `SpiBus5::attach()` outputs the idle pattern once without the read-back; `init()` itself is unchanged. |
+| Q20 | `Mcp23s17Bank::reset()` | `reg_init()` | `RESET_LOOPS = 20000` busy loop was calibrated to ≈100 ms on a Dell D610/WinXP; on the Pi the duration is whatever the GPIO write rate gives. Kept. |
+| Q21 | `DiagsMenu::card_edge_*` | `do_diags()` | `lo_count`/`hi_count` were read (`== 1` → LED) before their first assignment — uninitialised in C. Port initialises them to 0; LED state in the very first loop pass may differ. |
+| Q22 | `DiagsMenu` | `do_diags()` | `reg_in_old[i] = ~reg_in[i]` on `unsigned int` sets bits 16..31 ("force printout"); harmless since only `!=` is used. |
+| Q23 | `Console` | `conio.c` | Raw mode clears `ICANON` but leaves `ECHO` on, so menu keys are echoed; `_getch()` turns echo off only around its own `getchar()`. Kept. |
+| Q24 | `MainMenu::read_test_file()` | main `'1'` | Name length limit `6 + len + 2 < 120` (from the old `"tests\"` prefix) kept, although the buffer no longer exists. |
+| Q25 | `TstReader::read()` | `read_test()` | `sscanf(" %u %c %80s")` result is not checked; on a malformed PINS line the previous values are reused (C: whatever was on the stack) — a wrong test could load without warning. **Fixed 2026-11-08:** result checked, malformed line → `error: expected 'COLUMN DIRECTION LOCATION' (ex: N I AA2): …` and the file is rejected. No file of the 87-file regression corpus hits this path (corpus scanned), so the parse-flow logs are unchanged. |
+| Q26 | `TestRunner::print_failure_analysis()` | `run_a_test()` `'A'` | Two rows are both labelled `fails LO:` and two `fails HI:`; the first of each pair shows the other pin high (`1`), the second low (`0`). **Fixed 2026-11-08:** rows labelled `LO when 1:` / `LO when 0:` / `HI when 1:` / `HI when 0:` (this pin fails LO/HI; marked pins were 1/0 at that moment), kept at 10 columns for the heading alignment. Only reachable via the run menu's `A` command, outside the regression. |
+| Q27 | `RunMenu::run()` | `run_a_test()` | `delay` is a by-value copy; `+`/`-` during a run do **not** change the main-menu delay. **Fixed 2026-11-08:** passed by reference (`RunMenu::run_interactive(unsigned &delay, …)`), speed changes persist. |
+| Q28 | `test_bcm2835.c` | `test.c` | McCauley's library self-test requires root (`geteuid()==0`) while the tester itself only needs the `gpio` group. |
+| Q29 | all `con_.print*()` strings | tester.c UI | **UI text predates the project glossary** (`organization/glossary.md`): the log says "test" for a *run* (`test 3: pass`, `total passes`), "test step" for *step*, "columns" for *pins*, "test file" for *module test*. Identifiers were renamed 2026-10-28, the strings deliberately not — byte-identical logs are the regression oracle. Change together with the next deliberate UI revision. |
+| Q31 | `PinMap`: `PIN_POWER_BA2_NC` in `tester_output_lo[]`; `verify_power()` checks `AA2` only | tester.c `mapping[54]`, `set_default_directions/outputs` | **Hardware/firmware mismatch on channel 54 (`BA2` = IC3 GPA2, pin 23).** Warren's prototype left this expander pin unconnected, so the firmware parks it as an **output driven low**. Vince's PCB ties IC3.23 **directly to `VPP`** (switched +5 V, the slot-B power finger, mirroring `AA2J` → IC1.28 — but without the 100 kΩ `R1`). Unfixed board: output stage shorted against +5 V and pin > VDD+0.6 V (MCP23S17 not 5 V-tolerant) → clamp current lifts VDD ("drags the supply", assembly.md fix #1). Vince's 100 kΩ (ECO E1 = R15) limits it to µA but the firmware still drives against the rail. **Fixed 2026-10-29 — the first intentional behaviour change of firmware-jh:** `PIN_POWER_BA2` (was `_NC`) moved from `tester_output_lo[]` to `power_pin[]`: channel 54 is an input that must read high, slot-B power is verified like slot-A, nothing is ever driven into `VPP`. Requires R15/fix #1 on the board (installed). Side effects: IODIR bit 54 differs from firmware-vince (`direction bits` summary word 3 has bit 2 set — `regress_vs_vince.sh` normalises exactly that, `vince_expected()`); diag edge-finger header shows `P` instead of `T` at column 54; `--mock` forces both power channels high. |
+| Q30 | banner (`main.cpp`), file header comments, diag menu strings, `uut_*`/`number_UUT_*` identifiers | tester.c, dos.c | **The device under test is named inconsistently**: "PDP-8 card" (header), "PDP8 card tester" (banner), "flip-chip tester" (dos.c), "card edge" (diag 1/2), "UUT" (power check, PINS summary, identifiers). The tester handles **DEC flipchip modules** (currently the M-series), which are not PDP-8-specific (same modules in PDP-11/05, PDP-12, peripherals, …). Project terms (glossary): *module* in prose, *flipchip module* where the family is named, *UUT* as the abbreviation for the module in the socket (board silkscreen / yellow UUT LED), *DUT* only for the testbench-side instance. **Fixed 2026-10-29:** **F1** banner → `tester - DEC flipchip module tester (Stearns/RPi, firmware-jh)` (regression filter extended for the new line); **F2** `main.cpp` header comment → "DEC flipchip module tester"; **F3** diag strings → `edge finger input test` / `edge finger output test`, methods `DiagsMenu::edge_finger_*_test()`; **F6** firmware-jh `README.md`/`howto.md` say "DEC flipchip modules" once, then "module"; **F7** glossary rows *module*, *UUT*, *DUT*. Dropped: **F4** (`uut_*` identifiers are glossary-correct), **F5** (`UUT power …` strings never co-occurred with PDP-8 wording). First UI-text deviation from firmware-vince besides the banner; the parse-flow regression does not cover the diag menu. |
+| Q32 | `Console::getch()`, `Console::get_line()` | `_getch()`/`_fgets()`/`main()` | **EOF on stdin was not handled**: `getchar()` returned −1 forever, the main menu printed `key is 0xFFFF` and redrew itself in an endless loop, filling `tester.log` (222 MB in two minutes with `< /dev/null`); the file-name prompt looped the same way on an empty line. **Fixed 2026-10-29:** both stdin readers call `Console::stdin_closed()` on EOF — prints `stdin closed, exiting`, exits with code 2 (`EXIT_STDIN_CLOSED`; 0 = normal `9`/`Q` exit, 1 = error/fail). Scripted input that ends with `9` is unaffected (regression unchanged). |
+| Q33 | `DiagsMenu::edge_finger_output_test()` | `do_diags()` case `'2'` | **The "walking one output" never drives a finger.** `IODIR` stays at the defaults (all fingers inputs, only the LED channels outputs), so the walking bit lands only in `OLAT` — the MCP23S17 drives `OLAT` onto a pin only in output mode. Really driven are only the LEDs (each blinks as the walk passes channels 76–79); the LED re-staging after each printout is what keeps the change-gated loop advancing at all. The fingers float (this diag sets no finger pullups, unlike the input test) — the display shows drift/coupling or an inserted module's activity, not the pattern. Inherited bit-for-bit from tester.c (verified against case `'2'` and `set_default_directions()`); found 2026-11-08 by code reading. **Fixed in code 2026-11-08** (spec discussed and settled with JH): the 66 plain fingers become push-pull outputs once at start — ground/power-sense/probe channels stay inputs (driving the hard-wired grounds would short the drivers; power pins are the Q31/E1 lesson); the 1 walks via `OLAT` writes and the pads are read back through `GPIO` (returns the real pad level, no direction flipping); expected pattern = walking 1 + grounds L, power/probes informational; mismatches are flagged (`E` row) and the walk **continues** (one sweep maps every fault), red LED = step verified; header warns "run WITHOUT a module", reprinted every 20 lines; ~10 steps/s pacing; directions/outputs restored on exit. Detects shorts/bridges/dead drivers; opens remain diag `1`'s job (continuity pair). Verified under `--mock` (0 mismatches) **and on real hardware 2026-11-08** (`flipchiptester2` Pi 3B with attached Stearns board: 3 clean sweeps over the 66 plain fingers, 0 pattern mismatches; `reg_init_and_verify()` OK; UUT power switch off during the test — power pins are informational only). |
+
+## Hardware-level notes (not bugs, keep in mind for FCT26 / format 2)
+
+- Five MCP23S17 (not "MCP2713") on a 5-lane bit-banged SPI: one MOSI and one
+  MISO lane per chip, shared `/CS`, `CLK`, `/RESET`. One `txrx()` exchanges a
+  byte with all five chips simultaneously (`SpiBus5`).
+- Channel index 0..71 = edge fingers in location order (slot A/B × side 1/2
+  × 18 rows, `PinMap::finger_index(slot, row, side)`), 72..75 probes,
+  76..79 LEDs (`PinMap::CHANNELS` = 80, `ChannelBit` = chip/bit).
+- `IOPOL`, interrupts, `IOCON` are never touched: BANK=0, sequential
+  addressing (`Mcp23s17Bank::read()` relies on A→B auto-increment).
+- The mock (`MockLptIo`) models exactly that subset: POR values
+  (`IODIR=0xFFFF`), OLAT/GPIO, GPPU as "input reads its pullup", external
+  forcing for the power pin. It knows nothing about a module.

@@ -1,0 +1,4 @@
+(fp_lib_table
+  (version 7)
+  (lib (name "stearns26")(type "KiCad")(uri "${KIPRJMOD}/stearns26-lib/stearns26.pretty")(options "")(descr "own KiCad-native footprints of the Stearns tester (frozen copy of the kicad-lib/tools/make_lib.py output, see README.md)"))
+)

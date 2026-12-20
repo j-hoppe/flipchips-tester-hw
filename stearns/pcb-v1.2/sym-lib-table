@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "stearns26")(type "KiCad")(uri "${KIPRJMOD}/../kicad-lib/stearns26.kicad_sym")(options "")(descr "own KiCad-native parts of the Stearns tester (kicad-lib/tools/make_lib.py)"))
+)

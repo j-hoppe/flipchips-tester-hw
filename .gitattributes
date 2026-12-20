@@ -1,0 +1,20 @@
+# (C) 2026 Joerg Hoppe, written with AI assistance (GitHub Copilot, Copilot Fusion).
+# License: see LICENSE in the flipchips-tester-hw root. Created 2026-12-20; change history: git.
+
+* text=auto
+*.sh text eol=lf
+*.py text
+*.md text
+Makefile text eol=lf
+*.mk text eol=lf
+
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.stl binary
+*.zip binary
+*.ods binary
+*.xls binary
+*.xlsx binary
+*.docx binary

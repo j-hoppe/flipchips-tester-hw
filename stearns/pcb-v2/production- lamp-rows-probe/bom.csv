@@ -1,0 +1,4 @@
+﻿Designator,Footprint,Quantity,Value,LCSC Part #
+"D1, D2, D3, D4, D5",0603,5,RED,C2286
+J1,PinSocket_1x06_P2.54mm_Vertical,1,"1x6 socket, 2.54 mm, back side",
+"R1, R2, R3, R4, R5",0402,5,6.8k,C25917

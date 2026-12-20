@@ -1,0 +1,15 @@
+(C) 2026 Joerg Hoppe, written with AI assistance (GitHub Copilot, Copilot Fusion).
+License: see LICENSE in the flipchips-tester-hw root. Created 2026-12-20; change history: git.
+
+flipchips-tester-hw — LICENSE (placeholder)
+
+Original work by Joerg Hoppe remains all rights reserved pending a final
+license. This file does not grant permission to redistribute the snapshot.
+Older file headers point to the parent flipchiptester's LICENSE, which
+remains available in the prescribed workspace layout.
+
+Third-party content retains its own copyright and any existing license.
+See stearns/firmware-jh/LICENSE-NOTES.md for provenance, the different GPL
+versions of the bundled bcm2835 code, and outstanding permissions for the
+Stearns-derived hardware and firmware. Do not publish files for which the
+necessary permissions have not been obtained.

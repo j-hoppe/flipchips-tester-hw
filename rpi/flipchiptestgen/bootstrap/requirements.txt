@@ -1,0 +1,10 @@
+# (C) 2026 Joerg Hoppe, written with AI assistance (GitHub Copilot, Claude Fable 5).
+# License: see LICENSE in the flipchiptester repo root. Created 2026-11-04; change history: git.
+# flipchiptester toolchain, both OSes (Win11 PC + Debian RPi 4)
+cocotb==2.1.0
+PyYAML>=6.0
+pytest>=8
+reportlab>=4  # tester-hw/stearns/pcb-v2/doc/socket_labels.py (PDF label generator)
+yowasp-yosys  # module_tests/tools/netlist.py (I6 Yosys front end, decision 015); native yosys on PATH wins (fct_paths.yosys_cmd)
+python-sat  # module_tests/tools/stuckat.py (I6 SAT miter, decision 015)
+jsonschema  # module_tests/format/fctest3.schema.json check in test_fctest_replay.py (format 3, I15); the strict reader fctest3.py itself needs only the stdlib
