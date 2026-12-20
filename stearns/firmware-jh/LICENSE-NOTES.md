@@ -16,6 +16,11 @@ get lost. It is a findings list, not legal advice.
 | Raspberry Pi port (`dos.c` GPIO-LPT emulation, `conio.c`, Makefile; `tester.c` edits tagged `VRS`) | Vince Slyngstad, 2018–2021 (`$Id: tester.c 5169 2021-12-17 vrs $`) | `trunk/pdp8/warren/RasPi/src/` → [../firmware-vince/](../firmware-vince/) | none |
 | C++ port and extension (this directory) | J. Hoppe, 2026 | `tester-hw/stearns/firmware-jh/` | **to be decided** (see § 5) |
 
+The hardware repository's [LICENSE](../../LICENSE) grants MIT terms for
+original software to the extent Joerg Hoppe can license it. It does not
+license this derived firmware as a whole; the permissions below are still
+needed.
+
 Searched for license text: every file of `firmware-vince/`, the full SVN
 trees upstream (<https://svn.so-much-stuff.com/svn/trunk/pdp8/warren/> and
 `…/trunk/Eagle/projects/Stearns Tester/`; the former local checkout
@@ -94,5 +99,8 @@ Same situation: no license declared anywhere.
 
 - [ ] Ask Vince Slyngstad (`vrs@msn.com`) for a license statement covering `trunk/pdp8/warren/RasPi/` and `trunk/Eagle/projects/Stearns Tester/` — address found 2026-12-13, mail not yet sent.
 - [ ] Ask Doug Ingraham about Warren Stearns' program and vector files.
-- [x] Decide firmware-jh license (default plan: GPL-2.0-or-later) and add `LICENSE` — **partially done 2026-11-07**: placeholder [LICENSE](../../../LICENSE) in the repo root (own work, all rights reserved until decided, plan unchanged); per-file headers per decision [004](../../../organization/decisions/004-file-headers-copyright.md). Final text still waits on the permissions above.
+- [ ] Decide the license for the combined firmware once upstream permissions
+  are obtained. The [hardware LICENSE](../../LICENSE) already licenses
+  original JH software under MIT; that grant does not cover the combined
+  firmware. The GPL compatibility considerations in § 5 still apply.
 - [x] Check upstream bcm2835 `COPYING` for "or later" wording; decide whether to keep or replace `bcm2835.c` — **done 2026-11-08**: kept McCauley's library (well-tested mainstream, timers/SPI/I2C available if ever needed) and upgraded to v1.75 for Pi 4 support; upstream `COPYING` is the plain GPL-3.0 text (license changed GPLv2 → GPLv3 at v1.63), consequences in § 3 and § 5.3.

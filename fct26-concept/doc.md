@@ -160,7 +160,8 @@ later, confirms N for the pulse mux, §11).
 - From the handbooks: enumerate modules containing one-shots/delay lines/clock
   circuits → pulse-pin list and worst-case simultaneous-fast-pin count N
   (input for §11, can run alongside the power survey).
-- Results go to `../module_tests/research/flipchip-data/`.
+- Results go to the flipchips DB leafs (`d:\retrocmp\dec\flipchips`; the
+  former `module_tests/research/flipchip-data/` was deleted 2026-12-20).
 
 ## 11. TODO later: fast pulse pins (deferred feature)
 
