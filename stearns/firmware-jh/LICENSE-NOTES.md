@@ -72,15 +72,19 @@ Same situation: no license declared anywhere.
 
 1. **Private use / in-house builds:** no issue.
 2. **Publishing firmware-jh** (repo, binaries, boards) makes it a *derivative work*
-   of unlicensed code and hardware. Before publishing, obtain an explicit
-   permission or license statement from
-   - Vince Slyngstad (`vrs@msn.com` — resolved 2026-12-13 from the "vrs" footer link
-     `tinyurl.com/stuffmail` on so-much-stuff.com; **not yet contacted**),
-   - Doug Ingraham (for Warren Stearns' original program and vectors),
-   and store the reply next to this file.
-3. **License choice if permission is given:** **GPL-2.0-or-later** remains
-   the practical option — compatible with RICM's habit of GPL'ing the
-   family and with McCauley's bcm2835 v1.75 (GPLv3 since v1.63): the
+   of code and hardware with no previously identified license. On 2026-12-20,
+   JH confirmed permission to publicly redistribute the full repository
+   snapshot and its history, including Vince Slyngstad's firmware and hardware
+   contributions and Warren Stearns' original program and vectors (permission
+   from Vince Slyngstad and Doug Ingraham or Warren's authorized rights holder).
+   The permission was described as permission to redistribute; it is not
+   treated here as a general license for downstream use, modification, or
+   sublicensing. Observe any conditions from the permission and retain the
+   attribution in § 5.4.
+3. **Downstream license choice for the combined firmware (still open):**
+   **GPL-2.0-or-later** remains the practical option — compatible with
+   RICM's habit of GPL'ing the family and with McCauley's bcm2835 v1.75
+   (GPLv3 since v1.63): the
    combined *distributed binary* is then effectively GPLv3.
    **GPL-2.0-only would now conflict** with the upgraded library (until
    2026-11-08 the bundled v1.55 was GPLv2 and the conflict ran the other
@@ -97,10 +101,13 @@ Same situation: no license declared anywhere.
 
 ## 6. Open actions
 
-- [ ] Ask Vince Slyngstad (`vrs@msn.com`) for a license statement covering `trunk/pdp8/warren/RasPi/` and `trunk/Eagle/projects/Stearns Tester/` — address found 2026-12-13, mail not yet sent.
-- [ ] Ask Doug Ingraham about Warren Stearns' program and vector files.
-- [ ] Decide the license for the combined firmware once upstream permissions
-  are obtained. The [hardware LICENSE](../../LICENSE) already licenses
-  original JH software under MIT; that grant does not cover the combined
-  firmware. The GPL compatibility considerations in § 5 still apply.
+- [x] Obtain permission to publicly redistribute the full repository snapshot
+  and history, including the upstream firmware, hardware, program, and vectors
+  — confirmed by JH 2026-12-20. Permission to redistribute does not itself
+  settle downstream licensing.
+- [ ] Record the permission details and any conditions alongside this file.
+- [ ] Decide the license for the combined firmware. The
+  [hardware LICENSE](../../LICENSE) already licenses original JH software
+  under MIT; that grant does not cover the combined firmware. The GPL
+  compatibility considerations in § 5 still apply.
 - [x] Check upstream bcm2835 `COPYING` for "or later" wording; decide whether to keep or replace `bcm2835.c` — **done 2026-11-08**: kept McCauley's library (well-tested mainstream, timers/SPI/I2C available if ever needed) and upgraded to v1.75 for Pi 4 support; upstream `COPYING` is the plain GPL-3.0 text (license changed GPLv2 → GPLv3 at v1.63), consequences in § 3 and § 5.3.

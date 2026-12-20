@@ -60,11 +60,12 @@ Third-party material and other rights
 ------------------------------------
 
 Third-party content retains its own copyright and any existing license;
-neither grant above licenses third-party contributions or authorizes
-redistribution of the Stearns-derived hardware or firmware as a whole.
-See stearns/firmware-jh/LICENSE-NOTES.md for provenance, the bundled
-bcm2835 licenses, and permissions that are still outstanding. Rights
-not granted by this file or another applicable license are reserved.
+neither grant above licenses third-party contributions. Separate permission
+to publicly redistribute this repository snapshot and its history has been
+confirmed; it does not itself grant broader downstream reuse rights. See
+stearns/firmware-jh/LICENSE-NOTES.md for the permission scope, provenance,
+the bundled bcm2835 licenses, and licensing decisions that remain open.
+Rights not granted by this file or another applicable license are reserved.
 
 Licensing for future releases may change once Vince Slyngstad clarifies
 the licenses for his contributions. That does not revoke permissions

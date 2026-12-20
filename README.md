@@ -16,7 +16,9 @@ the separate checkout stays at `flipchiptester/tester-hw/` for builds and
 Pi sync. Links to the parent project assume that workspace layout.
 
 The public destination is [j-hoppe/flipchips-tester-hw](https://github.com/j-hoppe/flipchips-tester-hw).
-The full snapshot is local pending clearance; see the [LICENSE](LICENSE)
+Public redistribution clearance for the full snapshot and its history was
+confirmed by JH on 2026-12-20. The permission is for redistribution; it does
+not itself grant broader downstream reuse rights. See the [LICENSE](LICENSE)
 and [firmware and hardware license notes](stearns/firmware-jh/LICENSE-NOTES.md).
 
 | Folder | WBS | Content |
