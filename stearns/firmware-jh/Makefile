@@ -47,7 +47,7 @@ test_bcm2835: test_bcm2835.o $(COBJS)
 test_diags: test_diags.o $(filter-out console.o main.o,$(OBJS))
 	$(CXX) $(CXXFLAGS) -o $@ $^
 
-$(FCTPIN_SO): $(FCTPIN_SRCS) fctpin.h bcm2835.pic.o
+$(FCTPIN_SO): $(FCTPIN_SRCS) fctpin.h mock_lpt_io.h bcm2835.pic.o
 	$(CXX) -std=c++17 -O2 -Wall -Wextra -I. -fPIC -shared \
 	  -o $@ $(FCTPIN_SRCS) bcm2835.pic.o
 

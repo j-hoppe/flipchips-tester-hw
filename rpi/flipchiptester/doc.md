@@ -15,7 +15,7 @@ see the sibling [flipchiptestgen](../flipchiptestgen/doc.md) for that.
 | Hostname | `flipchiptester` |
 | Role | **test executor** — runs prepared/exported module tests: `.fctest` with the end-user runner [`fctrun`](../../../fielduse/fctrun/doc.md) (specified 2026-11-18, decision [018](../../../organization/decisions/018-fctrun-end-user-runner.md), not implemented), `.TST` with firmware-jh's `tester` until `tst2fctest` (workflow I9) has converted the legacy set |
 | Users | multiple |
-| Mounting | inside the tester case, together with the Stearns board — JH's modified case print [tester-hw/stearns/3d-print/stearnstester-box-jh.stl](../../stearns/3d-print/stearnstester-box-jh.stl) (parametric source [stearnstester-box-jh.scad](../../stearns/3d-print/stearnstester-box-jh.scad), verified against the mesh since 2026-12-19) |
+| Mounting | inside the tester case, together with the Stearns board — mounted upside down under the tester PCB, ports through the +X wall cutout of JH's case [stearnstester-box-jh.scad](../../stearns/3d-print/stearnstester-box-jh.scad) (redesigned 2026-12-20 from the print [stearnstester-box-jh.stl](../../stearns/3d-print/stearnstester-box-jh.stl); Pi height parameter `pi_z`) |
 | Power | **the tester is powered and feeds the Zero W**: +5 V into the board's MTA `POWER` connector → `VCC` → PC1 pins 1/2 (ECO [E9](../../stearns/pcb/eco.md) wires) → cable → Pi; R1 on the cable adapter = 0 Ω — exactly the direction in [pcb/circuits.md](../../stearns/pcb/circuits.md) "Power" (the dev unit `flipchiptestgen` runs it the other way round) |
 | Status | built and provisioned (2026-11-13) |
 

@@ -98,10 +98,22 @@ Upstream sources:
   a jumper block — 14-pin socket with jumpers 1-2, 3-4, 5-6, 8-9, 10-11,
   12-13; pins 7 and 14 left empty.
 - **3D-printed parts** (see [3d-print/](3d-print/)):
-  - `stearnstester-box-jh.scad` — parametric source for the production box
-    housing the tester PCB and Pi Zero W; `stearnstester-box-jh.stl` is the
-    current print mesh, and `verify_box_scad.py` verifies the source against
-    the mesh
+  - `stearnstester-box-jh.scad` — parametric lower half case; the
+    `pcb-v2` board is screwed on top (corner bosses H1–H4, centre struts
+    H5/H6, all ending at the rim height `pcb_z`; strut positions and the IDC
+    slot are derived from `Stearns-v2.kicad_pcb`). One print serves both
+    controller variants: **a)** Pi Zero W mounted upside down inside, ports
+    through the +X wall cutout (`pi_z` moves standoffs and cutout);
+    **b)** external RPi 4, cable to the angled IDC header J3 on the solder
+    side through the −X rim slot (flags `with_rpi_zero`, `with_rpi4_idc`).
+    Reverse engineered from `stearnstester-box-jh.stl` (JH's print, derived
+    from Vince's
+    [TesterBox0w-mm.stl](https://so-much-stuff.com/pdp8/trunk/3D/FCTester/TesterBox0w-mm.stl)),
+    redesigned 2026-12-20: sturdy struts with a foot and small washer tops
+    clearing the solder joints, J3-aligned slot. The STL is therefore no
+    longer the current print — export a new one from the `.scad`;
+    `verify_box_scad.py` compares the source with the old mesh (deviations
+    at the struts and slot are intentional)
   - `ModuleRack-mm.stl` — storage rack for modules
   - `led-sockel-5mm.stl` — 5 mm LED socket insert
 - Volker's setup for reference: RPi Zero with WLAN — the production

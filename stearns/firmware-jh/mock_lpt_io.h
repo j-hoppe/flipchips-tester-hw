@@ -25,6 +25,11 @@ public:
     void force_high(unsigned chip, unsigned mask) { ext_high_[chip] |= mask; }
     void force_low(unsigned chip, unsigned mask)  { ext_low_[chip]  |= mask; }
 
+    // Observe two outputs on one expander, independently of the driver's
+    // latch shadow. A zero clock mask disconnects the observer.
+    void watch_clock(unsigned chip, unsigned clock, unsigned marker);
+    bool saw_pulse(bool marker);
+
 private:
     struct Chip
     {
@@ -51,4 +56,7 @@ private:
     Chip     chips_[Mcp23s17Bank::CHIPS];
     unsigned ext_high_[Mcp23s17Bank::CHIPS] = { 0, 0, 0, 0, 0 };
     unsigned ext_low_[Mcp23s17Bank::CHIPS]  = { 0, 0, 0, 0, 0 };
+    unsigned watched_chip_ = 0, clock_ = 0, marker_ = 0;
+    unsigned previous_ = 0, rising_ = 0, edges_ = 0;
+    bool setup_ = false;
 };

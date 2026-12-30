@@ -9,7 +9,8 @@ only, for backup) and the old firmware-only sync-and-build.cmd (now a thin
 wrapper around this script).
 
 Design (deliberately *not* intelligent — see decision 006):
-  1. PULL results Pi -> PC first (DB-leaf ``*.fctest``, ``generated/*/results/``)
+  1. PULL results Pi -> PC first (DB-leaf ``*.fctest``, ``generated/*/results/``,
+     ``fielduse/fctrun/**/results/``, ``fielduse/sigrok/results/``)
      so nothing Pi-generated can be lost by the mirror step — only files the
      Pi has newer than the PC (since 2026-12-15; PC-newer files are listed
      and kept, see ``pull()``);
@@ -103,6 +104,12 @@ SUBSETS = [
     # build/ = the Pi-side make products (objects, variant stamp) - never
     # on the PC, so the mirror step must not delete them (2026-12-12)
     Subset("dec/flipchiptester/fielduse/fctrun", prune={"results", "build"}),
+    # sigrok / Intronix LA1034 trial (fielduse/sigrok/doc.md, decision 030):
+    # sources, tools and the pinned mirror tarballs travel (the Pi builds
+    # libsigrok from them, no GitHub needed); the proprietary vendor files
+    # (intronix/) never travel, build/ is the Pi-side libsigrok build +
+    # private install prefix + sigroktest binary (2026-12-25)
+    Subset("dec/flipchiptester/fielduse/sigrok", prune={"build", "intronix"}),
     # Vince's test set: target of the firmware TESTS symlink
     Subset("dec/flipchiptester/data/mirrors/so-much-stuff-tester/RasPi/TESTS"),
     Subset("dec/flipchips/tools"),
@@ -133,7 +140,10 @@ PULL_FIND = (
     "find dec/flipchiptester/module_tests -type d -name results "
     "-exec find {} -type f \\; ; "
     "find dec/flipchiptester/fielduse/fctrun -type d -name results "
-    "-exec find {} -type f \\; 2>/dev/null"
+    "-exec find {} -type f \\; 2>/dev/null ; "
+    # sigroktest captures (VCDs, CSVs, tester log): one fixed folder, so the
+    # libsigrok build tree under sigrok/build is never searched
+    "find dec/flipchiptester/fielduse/sigrok/results -type f 2>/dev/null"
 )
 
 FIRMWARE_REL = "dec/flipchiptester/tester-hw/stearns/firmware-jh"

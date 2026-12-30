@@ -64,7 +64,7 @@ test, pin table, step, stimulus/check, vector, run); the *printed* UI text is st
 | `test_runner.h/.cpp` | `TestRunner`, `RunMode` | `run_a_test()` body, `output_load_test()`, `print_*_heading()` | Run engine: resolve step → vector, drive/sample/compare, pin history, failure-mode matrix, run results and reports |
 | `menus.h/.cpp` | `MainMenu`, `RunMenu`, `DiagsMenu` | `main()` loop, prompts in `run_a_test()`, `do_diags()` | Key → action dispatch only |
 | `cmdline.h/.cpp` | `CmdLine`, `Options` | — (new; `argc != 1` used to `exit(1)`) | `-t -l -f --delay --run --check --mock -h` |
-| `fctpin.h/.cpp` | C ABI (opaque `fctpin_session`) | — (new, 2026-11-11; **API v2** 2026-11-15; **API v3** 2026-12-13) | `libfctpin-stearns26.so`: tester-neutral pin-level access API (decision 005, I1) over the same stack — batched `drive → settle → read`, pin table validated against `PinMap`, mock via `MockLptIo`; **aux interface** (decision 011, rules R10–R12): string-named `int32` items for the indicator roles, `probe[1..4]`, `power.uut.ok`, `raw.stearns26.*`, aux-only sessions that verify the expanders without resetting them; **sampled aux** (API v3, rule R13, decision 011 amendment): `fctpin_sample_aux` enrols `probe[n].level` / `power.uut.ok`, `fctpin_exchange_sampled` returns them per vector from the pins' own 80-bit sample; consumer: Python ctypes / cocotb `PhysicalDut`, `fctrun` |
+| `fctpin.h/.cpp` | C ABI (opaque `fctpin_session`) | — (new, 2026-11-11; **API v2** 2026-11-15; **API v3** 2026-12-13; **API v4** 2026-12-29) | `libfctpin-stearns26.so`: tester-neutral pin-level access API (decision 005, I1) over the same stack — batched `drive → settle → read`, pin table validated against `PinMap`, mock via `MockLptIo`; **aux interface** (decision 011, rules R10–R12): string-named `int32` items for the indicator roles, `probe[1..4]`, `power.uut.ok`, `raw.stearns26.*`, aux-only sessions that verify the expanders without resetting them; **sampled aux** (R13): `fctpin_sample_aux` enrols `probe[n].level` / `power.uut.ok`, `fctpin_exchange_sampled` returns them per vector from the pins' own 80-bit sample; **optional step clock** (R14): strobe and marker within the batch. Consumers: Python ctypes / cocotb `PhysicalDut`, `fctrun` |
 | `fctpin_test_m113.cpp` | — (plain `main()`) | — (new, 2026-11-11) | **tutorial/reference client** of `fctpin.h`: the complete M113.TST procedure hard-coded (83 steps, original `.TST` lines as comments), run as one batched exchange — shows what `TstReader`+`TestRunner` boil down to at the pin level (`make fctpin_test_m113`; verified on the real M113: 83/0). Level 1 of the learning ladder in [module_tests/tutorials/](../../../module_tests/tutorials/README.md) (decision 007) |
 | `dos_compat.h` | `dos_strupr()` | `dos.c: _strupr()` | DOS-style uppercasing (`\` → `/`) |
 | `main.cpp` | — | `main()` head | Wires the stack, banner, mapping self-check, `--check`/`--run` paths |
@@ -172,6 +172,20 @@ M113 pass with the original `M113.TST`; 2026-11-10 repeated on the RPi 4
   board-wired grounds. Before, only AT1/AC2/BT1/BC2 were accepted — a
   mirror of `PinMap::verify_power()`'s fixed table, not an electrical
   constraint. Applies to `fctrun` too (statically linked copy).
+- **`fctpin` API v4 — optional step clock, 2026-12-29, software only**
+  ([011](../../../organization/decisions/011-tester-aux-interface.md), R14).
+  Rebuild `make libfctpin-stearns26.so` for the matching Python wrapper.
+  [fctpin_sync](fctpin.h) reserves two initially undriven posts, e.g.
+  PROBE3 for strobe and PROBE4 for marker. Both share IC5 port A.
+  `fctpin_exchange_strobed` drives stimulus and marker, waits, raises
+  the strobe, takes the requested R13 sample and lowers the strobe.
+  A repeated vector still gets an edge. `fctpin_sync_clocks` supplies
+  framing only, without changing the finger drive. Stop the observer
+  before releasing the posts: the input pull-up can raise the clock.
+  `fctpin_smoke.py` passed 96/96 on the mock. The mock checks edges
+  and marker setup/hold at decoded register writes, **not** electrical
+  margins. See [instrument checks](../../../fielduse/fctrun/instruments/doc.md)
+  § 1 for timing and the separate slot B experiment.
 - ~~**`fctpin` API v3 — sampled aux items**~~ **implemented and verified on the
   tester 2026-12-13** (decision [011](../../../organization/decisions/011-tester-aux-interface.md)
   amendment, repair workflow decision 027, spec [fielduse/repair/doc.md](../../../fielduse/repair/doc.md)

@@ -91,6 +91,23 @@ MockLptIo::MockLptIo(uint16_t base)
     for (Chip &c : chips_) c.power_on_reset();
 }
 
+void MockLptIo::watch_clock(unsigned chip, unsigned clock, unsigned marker)
+{
+    watched_chip_ = chip;
+    clock_ = clock;
+    marker_ = marker;
+    previous_ = edges_ = 0;
+}
+
+bool MockLptIo::saw_pulse(bool marker)
+{
+    bool ok = edges_ == 1 && setup_ && !(previous_ & clock_)
+              && ((rising_ & marker_) != 0) == marker
+              && !((rising_ ^ previous_) & marker_);
+    edges_ = 0;
+    return ok;
+}
+
 void MockLptIo::outp(uint16_t port, uint8_t value)
 {
     int i = port - base_;
@@ -112,6 +129,22 @@ void MockLptIo::outp(uint16_t port, uint8_t value)
     if ((old & cs_n) && !(value & cs_n))
     {
         for (Chip &c : chips_) c.cs_fall();
+    }
+    // At /CS release the model has decoded the whole transaction. All
+    // four posts share port A. Count driven edges, not input pull-ups;
+    // setting marker and clock in the same write is too late for setup.
+    if (clock_ && !(old & cs_n) && (value & cs_n))
+    {
+        const Chip &c = chips_[watched_chip_];
+        unsigned inputs = c.regs[0] | (c.regs[1] << 8);
+        unsigned now = c.pins(*this, watched_chip_) & ~inputs;
+        if ((now & clock_) && !(previous_ & clock_))
+        {
+            ++edges_;
+            rising_ = now;
+            setup_ = !(inputs & marker_) && !((now ^ previous_) & marker_);
+        }
+        previous_ = now;
     }
     if (!(value & cs_n) && !(old & clk) && (value & clk))
     {

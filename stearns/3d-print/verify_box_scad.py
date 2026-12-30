@@ -1,5 +1,5 @@
 # AI-generated helper (GitHub Copilot, Copilot Fusion Standard); no personal authorship claimed.
-# License: see LICENSE in the flipchiptester root. Created 2026-12-19; change history: git.
+# License: see LICENSE in the flipchips-tester-hw root. Created 2026-12-19; change history: git.
 """Verify stearnstester-box-jh.scad against the reference STL it was reverse engineered from.
 
     python verify_box_scad.py [stearnstester-box-jh.scad] [stearnstester-box-jh.stl] [z ...]
@@ -7,6 +7,9 @@
 Steps: render the .scad with OpenSCAD (``stl_frame=true`` puts it into the STL's
 coordinate frame), then compare volume, bounding box and the symmetric difference
 of the 2D cross sections at a set of Z levels (one inside every Z band of the box).
+Since the 2026-12-20 redesign, expected deviations (≈ -0.4 % volume) appear at the
+centre struts (z 3-5: foot, z 22.4-25.4: washer instead of nub, +Y strut 0.1 mm)
+and the -X IDC slot edges; see "Deliberate changes" in the .scad header.
 Requires: OpenSCAD on PATH or in "C:\\Program Files\\OpenSCAD", pip: trimesh shapely scipy.
 The .scad is copied to a temp dir first — OpenSCAD 2021 cannot open files on the
 VMware shared-folder drive.

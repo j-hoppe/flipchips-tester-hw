@@ -15,7 +15,7 @@
 // Design rules (the pin-level contract):
 //
 //  R1  STATIC ONLY.  The API models "drive levels -> settle -> read pads".
-//      No edges, pulses or timing guarantees; one-shots and delay lines are
+//      No UUT edges, pulses or timing guarantees; one-shots and delay lines are
 //      out of scope (workflow.md section 7 Q2, static-only).  Inside ONE
 //      vector the order and skew in which the driven pins change are
 //      UNSPECIFIED (decision 026, 2026-12-12): a caller may not rely on
@@ -128,6 +128,15 @@
 //      qualify (sampleable).  R12's immediate get/set stay for everything
 //      else.
 //
+//  R14 STEP CLOCK (API v4, decision 011 amendment).  An optional pair of
+//      tester outputs synchronizes an external observer, NOT the UUT (R1).
+//      In a strobed exchange apply the vector and its marker with the clock
+//      low, settle, raise the clock ONCE, take the usual R13 sample, then
+//      lower the clock.  Equal adjacent vectors still need separate edges.
+//      The observer samples BEFORE the tester, not in its R13 sample.
+//      The caller owns marker coding, arming and framing; a backend unable
+//      to clock inside the vector loop must refuse with FCTPIN_E_CAPABILITY.
+//
 // Why a C API (the implementation behind it is ordinary C++17): the primary
 // consumer is Python ctypes, which can only call C linkage and C data
 // layouts; C++ has no stable ABI across a .so boundary (mangling, exception
@@ -138,7 +147,7 @@
 // FCTPIN_E* codes (R6).  fctpin_session is the C idiom for exporting an
 // object: an opaque struct holding the backend's C++ objects (RAII inside).
 //
-// Versioning: FCTPIN_API_VERSION increments on any breaking ABI change;
+// Versioning: FCTPIN_API_VERSION identifies the complete entry-point set;
 // wrappers must check fctpin_api_version() at load time.
 //   v1  2026-11-11  pins only (R1-R9)
 //   v2  2026-11-15  aux interface (R10-R12): fctpin_aux_*, fctpin_aux_desc,
@@ -148,6 +157,8 @@
 //                   added the same evening before any consumer existed),
 //                   fctpin_aux_desc.sampleable appended (the struct grows -
 //                   hence a version bump)
+//   v4  2026-12-29  step clock (R14): three new functions, no change to
+//                   previous signatures, structs or array strides
 
 #ifndef FCTPIN_H
 #define FCTPIN_H
@@ -159,7 +170,7 @@
 extern "C" {
 #endif
 
-#define FCTPIN_API_VERSION 3
+#define FCTPIN_API_VERSION 4
 
 /* ---- error codes (negative; 0 = success) ------------------------------ */
 
@@ -171,7 +182,7 @@ extern "C" {
 #define FCTPIN_E_CONFLICT    -5   /* pin table contradicts board knowledge  */
 #define FCTPIN_E_STATE       -6   /* call not valid in this session state   */
 #define FCTPIN_E_IO          -7   /* log file / OS level failure            */
-#define FCTPIN_E_CAPABILITY  -8   /* aux item not provided by this tester (R12) */
+#define FCTPIN_E_CAPABILITY  -8   /* item or operation not provided by tester */
 
 /* ---- pin table (derived from the module manifest by the caller) ------- */
 
@@ -366,6 +377,38 @@ int fctpin_exchange_sampled(fctpin_session *s,
 /* Number of items currently enrolled (0..FCTPIN_SAMPLE_MAX); negative =
  * error (NULL session). */
 int fctpin_sample_count(fctpin_session *s);
+
+/* ---- external observer synchronization (API v4, rule R14) ------------- */
+
+/* Reserve two distinct probe[n].level items, initially inputs, on a full
+ * session.  Both latches are set low BEFORE enabling the outputs.  Arm
+ * the observer only then.  NULL, NULL releases both to input (unchanged
+ * pull-ups, low latches); disarm first, since a pull-up can raise the pad.
+ * E_CAPABILITY: unavailable output or function; E_ARG: incomplete pair or
+ * duplicate; E_CONFLICT: post already driven or aux_set of any reserved
+ * post item; E_STATE: aux-only, already reserved, or ordinary exchange
+ * while reserved (no marker).  R13 enrolment and aux_get remain usable.
+ * Close releases the pair even if the caller did not. */
+int fctpin_sync(fctpin_session *s, const char *strobe, const char *marker);
+
+/* Like exchange_sampled, with one marker byte (0 or 1) per vector.
+ * Optional strobe_ns[v] = CLOCK_MONOTONIC ns at the start of the rising
+ * write, NOT a measured pad edge.  stamps_ns is still the drive/read pair.
+ * Drive-only still pulses; done counts only vectors completed through
+ * clock low.  On a hardware error abandon the capture (the last edge is
+ * uncertain), do not clock a trailer, release the posts and close. */
+int fctpin_exchange_strobed(fctpin_session *s, size_t count,
+                            const uint8_t *drive, uint8_t *readback,
+                            uint8_t *aux_readback, uint64_t *stamps_ns,
+                            const uint8_t *markers, uint64_t *strobe_ns,
+                            size_t *done);
+
+/* Lead or completion clocks only: same marker setup and high/low writes,
+ * no UUT change, vector settle or sample.  done counts clocks, NOT steps.
+ * Both R14 transactions require a reserved pair (E_STATE) and validate
+ * the whole batch before any write (E_ARG, done = 0). */
+int fctpin_sync_clocks(fctpin_session *s, size_t count,
+                       const uint8_t *markers, size_t *done);
 
 /* Human-readable description of the session's last error; valid until the
  * next call on the session.  NULL session: last fctpin_open() failure. */

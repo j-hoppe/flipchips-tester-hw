@@ -23,6 +23,9 @@
 // items (R13) - the probe levels and the power sense are bits of the very
 // Regs80 word the exchange loop reads for the fingers, so enrolled items
 // are copied out of that word, at the fingers' sample instant, for free.
+//
+// API v4 (R14): a clock and marker for an external observer. Keep the
+// clock LOW in the shadow, even while a temporary high word is on the bus.
 
 #include "fctpin.h"
 
@@ -35,6 +38,7 @@
 #include "spi_bus5.h"
 #include "tester_hw.h"
 
+#include <cerrno>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -182,6 +186,7 @@ struct fctpin_session
     std::unique_ptr<Console>      con;
     std::unique_ptr<Bcm2835Gpio>  gpio;
     std::unique_ptr<ILptIo>       io;
+    MockLptIo                   *mock_io = nullptr;  /* borrowed from io in mock mode */
     std::unique_ptr<LptPort>      lpt;
     std::unique_ptr<SpiBus5>      spi;
     std::unique_ptr<Mcp23s17Bank> regs;
@@ -197,7 +202,12 @@ struct fctpin_session
     std::vector<unsigned>    sample_ch;
     std::vector<std::string> sample_names;
 
-    std::string last_error;
+    const AuxItem *strobe = nullptr, *marker = nullptr;   /* R14 pair, or neither */
+    bool sync_fault = false;
+    size_t sync_vectors = 0;
+
+    /* Reporting a failed transaction must work even after std::bad_alloc. */
+    char last_error[512] = "no error";
 
     /* Every declared GROUND finger must read low (module view of the
      * rails, fctpin.h fctpin_verify_power).  Complements PinMap::
@@ -211,13 +221,7 @@ struct fctpin_session
     }
 
     void log(const char *fmt, ...) __attribute__((format(printf, 2, 3)));
-
-    int fail(int code, const std::string &msg)
-    {
-        last_error = msg;
-        if (con) con->printf("fctpin: ERROR %d: %s\r\n", code, msg.c_str());
-        return code;
-    }
+    int fail(int code, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 
     // Build the hardware stack (mock or real) exactly as main.cpp does.
     void build_stack(const fctpin_config *config)
@@ -230,6 +234,7 @@ struct fctpin_session
         if (mock)
         {
             auto m = std::make_unique<MockLptIo>();
+            mock_io = m.get();
             for (unsigned ch : { PinMap::CH_POWER_AA2, PinMap::CH_POWER_BA2 })
             {
                 const ChannelBit &b = PinMap::bit(ch);
@@ -259,6 +264,16 @@ void fctpin_session::log(const char *fmt, ...)
     va_end(ap);
     con->print_timestamp();
     con->printf(" fctpin: %s\r\n", buf);
+}
+
+int fctpin_session::fail(int code, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(last_error, sizeof last_error, fmt, ap);
+    va_end(ap);
+    if (con) con->printf("fctpin: ERROR %d: %s\r\n", code, last_error);
+    return code;
 }
 
 /* ---- ABI ---------------------------------------------------------------- */
@@ -572,6 +587,89 @@ int fctpin_set_settle_us(fctpin_session *s, uint32_t settle_us)
     return FCTPIN_OK;
 }
 
+/* A failed write may have reached the chip. End any partial transaction
+ * and make one best-effort low write, never retry the pulse. Retain the
+ * reservation until the observer can be stopped and the posts released. */
+static void abort_sync(fctpin_session *s)
+{
+    s->sync_fault = true;
+    s->olat_valid = false;
+    try
+    {
+        s->spi->close();
+        s->regs->write(Mcp23s17Bank::REG_OLAT, s->olat_shadow);
+        s->olat_valid = true;
+    }
+    catch (...)
+    {
+        s->log("ERROR: could not return the strobe low after a sync fault");
+    }
+}
+
+int fctpin_sync(fctpin_session *s, const char *strobe, const char *marker)
+{
+    if (!s) return FCTPIN_E_ARG;
+    if (s->aux_only)
+        return s->fail(FCTPIN_E_STATE, "sync on an aux-only session");
+    if ((strobe == nullptr) != (marker == nullptr))
+        return s->fail(FCTPIN_E_ARG, "sync needs both strobe and marker");
+    const bool enable = strobe != nullptr;
+    if (enable)
+    {
+        if (s->strobe)
+            return s->fail(FCTPIN_E_STATE, "release the current sync pair first");
+        const AuxItem *a = find_aux(strobe), *b = find_aux(marker);
+        if (!a || !b || a->kind != AuxKind::ProbeLevel || b->kind != AuxKind::ProbeLevel)
+            return s->fail(FCTPIN_E_CAPABILITY, "sync requires two probe[n].level outputs");
+        if (a == b)
+            return s->fail(FCTPIN_E_ARG, "strobe and marker must be different posts");
+        if (!channel_bit(s->iodir_shadow, a->channel) || !channel_bit(s->iodir_shadow, b->channel))
+            return s->fail(FCTPIN_E_CONFLICT, "sync post already driven");
+        s->strobe = a;
+        s->marker = b;
+        s->sync_vectors = 0;
+        if (s->mock_io)
+        {
+            const ChannelBit &clk = PinMap::bit(a->channel);
+            s->mock_io->watch_clock(clk.offset, clk.mask, PinMap::bit(b->channel).mask);
+        }
+    }
+    else if (!s->strobe) return FCTPIN_OK;
+
+    try
+    {
+        /* An input can have a stale high latch. Clear only the two bits,
+         * before enabling either driver; keep all other pins and lamps. */
+        Regs80 dir = s->iodir_shadow;
+        for (const AuxItem *post : {s->strobe, s->marker})
+        {
+            PinMap::stage_channel(post->channel, false, s->olat_shadow);
+            PinMap::stage_channel(post->channel, !enable, dir);
+        }
+        s->regs->write(Mcp23s17Bank::REG_OLAT, s->olat_shadow);
+        s->olat_valid = true;
+        s->regs->write(Mcp23s17Bank::REG_IODIR, dir);
+        s->iodir_shadow = dir;
+        if (enable)
+            s->log("sync: strobe %s, marker %s, both low", strobe, marker);
+        else
+        {
+            if (s->mock_io) s->mock_io->watch_clock(0, 0, 0);
+            s->log("sync: released after %zu vectors%s", s->sync_vectors,
+                   s->sync_fault ? " (aborted)" : "");
+            s->strobe = s->marker = nullptr;
+            s->sync_fault = false;
+        }
+        return FCTPIN_OK;
+    }
+    catch (...)
+    {
+        abort_sync(s);
+        return s->fail(FCTPIN_E_HARDWARE, enable ? "cannot enable sync outputs"
+                                                : "cannot release sync outputs");
+    }
+}
+
 int fctpin_exchange(fctpin_session *s,
                     size_t count,
                     const uint8_t *drive,
@@ -593,36 +691,47 @@ inline uint64_t mono_ns()
 }
 }
 
-int fctpin_exchange_sampled(fctpin_session *s,
-                            size_t count,
-                            const uint8_t *drive,
-                            uint8_t *readback,
-                            uint8_t *aux_readback,
-                            uint64_t *stamps_ns,
-                            size_t *done)
+enum class Exchange { Normal, Strobed, Framing };
+
+static int exchange(fctpin_session *s, Exchange mode, size_t count,
+                    const uint8_t *drive, uint8_t *readback,
+                    uint8_t *aux_readback, uint64_t *stamps_ns,
+                    const uint8_t *markers, uint64_t *strobe_ns, size_t *done)
 {
     if (done) *done = 0;
     if (!s) return FCTPIN_E_ARG;
     if (s->aux_only)
         return s->fail(FCTPIN_E_STATE, "exchange on an aux-only session (no pins)");
-    const size_t pc = s->pins.size();
+    const bool clocked = mode != Exchange::Normal;
+    const bool framing = mode == Exchange::Framing;
+    if (s->sync_fault)
+        return s->fail(FCTPIN_E_STATE, "sync fault: abandon the capture and release the posts");
+    if (clocked != (s->strobe != nullptr))
+        return s->fail(FCTPIN_E_STATE, clocked ? "no sync outputs reserved"
+                                              : "sync active: use exchange_strobed");
+    const size_t pc = framing ? 0 : s->pins.size();  /* framing never stages a finger */
     const size_t ac = s->sample_ch.size();      /* enrolled items (R13) */
     if (count == 0) return FCTPIN_OK;
-    if (!drive) return s->fail(FCTPIN_E_ARG, "drive array is NULL");
+    if (!framing && !drive) return s->fail(FCTPIN_E_ARG, "drive array is NULL");
+    if (clocked && !markers) return s->fail(FCTPIN_E_ARG, "marker array is NULL");
     /* phase 3 happens for either consumer; an aux array without enrolled
      * items is simply left untouched (documented in fctpin.h) */
     const bool sample = readback != nullptr || (aux_readback != nullptr && ac > 0);
 
-    /* validate every drive byte BEFORE touching the hardware (fctpin.h) */
-    for (size_t v = 0; v < count; v++)
-        for (size_t i = 0; i < pc; i++)
-            if (s->pins[i].role == FCTPIN_DRIVE && drive[v * pc + i] > 1)
-                return s->fail(FCTPIN_E_ARG,
-                               "drive byte != 0/1 at vector "
-                               + std::to_string(v) + " pin " + s->pins[i].location);
-
     try
     {
+        /* Reject the entire batch before touching hardware, even if only
+         * the last marker is bad. A prefix would shift the whole capture. */
+        for (size_t v = 0; v < count; v++)
+        {
+            if (clocked && markers[v] > 1)
+                return s->fail(FCTPIN_E_ARG, "marker byte != 0/1 at index %zu", v);
+            for (size_t i = 0; i < pc; i++)
+                if (s->pins[i].role == FCTPIN_DRIVE && drive[v * pc + i] > 1)
+                    return s->fail(FCTPIN_E_ARG, "drive byte != 0/1 at vector %zu pin %s",
+                                   v, s->pins[i].location.c_str());
+        }
+
         for (size_t v = 0; v < count; v++)
         {
             /* 1. drive: stage this vector's levels over the shadow */
@@ -632,7 +741,8 @@ int fctpin_exchange_sampled(fctpin_session *s,
                 if (s->pins[i].role == FCTPIN_DRIVE)
                     PinMap::stage_channel(s->pins[i].channel,
                                           drive[v * pc + i] != 0, olat);
-            /* performance contract: skip the write if nothing changes */
+            if (clocked) PinMap::stage_channel(s->marker->channel, markers[v] != 0, olat);
+            /* Only the setup write can disappear on identical vectors. */
             if (!s->olat_valid || olat != s->olat_shadow)
             {
                 s->regs->write(Mcp23s17Bank::REG_OLAT, olat);
@@ -640,8 +750,29 @@ int fctpin_exchange_sampled(fctpin_session *s,
                 s->olat_valid  = true;
             }
 
-            /* 2. settle */
-            if (s->settle_us) usleep(s->settle_us);
+            /* 2. No new UUT stimulus to settle on a framing clock.
+             * SIGINT during a traced pass must not shorten marker setup. */
+            if (!framing && s->settle_us)
+            {
+                if (!clocked) usleep(s->settle_us);
+                else
+                {
+                    timespec left{static_cast<time_t>(s->settle_us / 1000000),
+                                  static_cast<long>(s->settle_us % 1000000) * 1000};
+                    while (nanosleep(&left, &left) != 0)
+                        if (errno != EINTR)
+                        {
+                            abort_sync(s);
+                            return s->fail(FCTPIN_E_IO, "sync settle wait failed");
+                        }
+                }
+            }
+            if (clocked)
+            {
+                PinMap::stage_channel(s->strobe->channel, true, olat);
+                if (strobe_ns) strobe_ns[v] = mono_ns();
+                s->regs->write(Mcp23s17Bank::REG_OLAT, olat);
+            }
 
             /* 3. read: ONE 80-bit sample serves the pins and the enrolled
              *    aux items alike (R13) - skipped for drive-only batches */
@@ -660,19 +791,55 @@ int fctpin_exchange_sampled(fctpin_session *s,
                             channel_bit(in, s->sample_ch[j]) ? 1 : 0;
             }
 
+            if (clocked)
+            {
+                s->regs->write(Mcp23s17Bank::REG_OLAT, s->olat_shadow);
+                if (s->mock_io && !s->mock_io->saw_pulse(markers[v] != 0))
+                {
+                    abort_sync(s);
+                    return s->fail(FCTPIN_E_HARDWARE, "mock expander: missing/extra clock or unstable marker");
+                }
+                if (!framing) ++s->sync_vectors;
+            }
             if (done) *done = v + 1;
         }
+        if (framing) s->log("sync: %zu framing clocks", count);
         return FCTPIN_OK;
     }
     catch (const std::exception &e)
     {
-        return s->fail(FCTPIN_E_HARDWARE,
-                       std::string("exception in exchange: ") + e.what());
+        if (clocked) abort_sync(s);
+        return s->fail(FCTPIN_E_HARDWARE, "exception in exchange: %s", e.what());
     }
     catch (...)
     {
+        if (clocked) abort_sync(s);
         return s->fail(FCTPIN_E_HARDWARE, "unknown exception in exchange");
     }
+}
+
+int fctpin_exchange_sampled(fctpin_session *s, size_t count,
+                            const uint8_t *drive, uint8_t *readback,
+                            uint8_t *aux_readback, uint64_t *stamps_ns, size_t *done)
+{
+    return exchange(s, Exchange::Normal, count, drive, readback, aux_readback,
+                    stamps_ns, nullptr, nullptr, done);
+}
+
+int fctpin_exchange_strobed(fctpin_session *s, size_t count,
+                            const uint8_t *drive, uint8_t *readback,
+                            uint8_t *aux_readback, uint64_t *stamps_ns,
+                            const uint8_t *markers, uint64_t *strobe_ns, size_t *done)
+{
+    return exchange(s, Exchange::Strobed, count, drive, readback, aux_readback,
+                    stamps_ns, markers, strobe_ns, done);
+}
+
+int fctpin_sync_clocks(fctpin_session *s, size_t count,
+                       const uint8_t *markers, size_t *done)
+{
+    return exchange(s, Exchange::Framing, count, nullptr, nullptr, nullptr,
+                    nullptr, markers, nullptr, done);
 }
 
 /* ---- aux interface (R10-R12) ------------------------------------------- */
@@ -697,12 +864,10 @@ int fctpin_aux_get(fctpin_session *s, const char *name, int32_t *value)
     if (!value) return s->fail(FCTPIN_E_ARG, "aux_get: NULL value");
     const AuxItem *it = find_aux(name);
     if (!it)
-        return s->fail(FCTPIN_E_CAPABILITY,
-                       std::string("aux item '") + (name ? name : "(null)")
-                       + "' not provided by " + fctpin_tester_name());
+        return s->fail(FCTPIN_E_CAPABILITY, "aux item '%s' not provided by %s",
+                       name ? name : "(null)", fctpin_tester_name());
     if (!it->desc.readable)
-        return s->fail(FCTPIN_E_ARG, std::string("aux item '") + name
-                                     + "' is write-only");
+        return s->fail(FCTPIN_E_ARG, "aux item '%s' is write-only", name);
     try
     {
         Regs80 in{};
@@ -728,7 +893,7 @@ int fctpin_aux_get(fctpin_session *s, const char *name, int32_t *value)
     }
     catch (...)
     {
-        return s->fail(FCTPIN_E_HARDWARE, std::string("exception in aux_get ") + name);
+        return s->fail(FCTPIN_E_HARDWARE, "exception in aux_get %s", name);
     }
 }
 
@@ -737,17 +902,15 @@ int fctpin_aux_set(fctpin_session *s, const char *name, int32_t value)
     if (!s) return FCTPIN_E_ARG;
     const AuxItem *it = find_aux(name);
     if (!it)
-        return s->fail(FCTPIN_E_CAPABILITY,
-                       std::string("aux item '") + (name ? name : "(null)")
-                       + "' not provided by " + fctpin_tester_name());
+        return s->fail(FCTPIN_E_CAPABILITY, "aux item '%s' not provided by %s",
+                       name ? name : "(null)", fctpin_tester_name());
     if (!it->desc.writable)
-        return s->fail(FCTPIN_E_ARG, std::string("aux item '") + name
-                                     + "' is read-only");
+        return s->fail(FCTPIN_E_ARG, "aux item '%s' is read-only", name);
+    if (s->strobe && (it->channel == s->strobe->channel || it->channel == s->marker->channel))
+        return s->fail(FCTPIN_E_CONFLICT, "sync owns %s", name);
     if (value < it->desc.min || value > it->desc.max)
-        return s->fail(FCTPIN_E_ARG, std::string("aux item '") + name
-                                     + "': value " + std::to_string(value)
-                                     + " outside [" + std::to_string(it->desc.min)
-                                     + ", " + std::to_string(it->desc.max) + "]");
+        return s->fail(FCTPIN_E_ARG, "aux item '%s': value %d outside [%d, %d]",
+                       name, value, it->desc.min, it->desc.max);
     try
     {
         const bool on = value != 0;
@@ -777,7 +940,7 @@ int fctpin_aux_set(fctpin_session *s, const char *name, int32_t value)
     }
     catch (...)
     {
-        return s->fail(FCTPIN_E_HARDWARE, std::string("exception in aux_set ") + name);
+        return s->fail(FCTPIN_E_HARDWARE, "exception in aux_set %s", name);
     }
 }
 
@@ -800,17 +963,14 @@ int fctpin_sample_aux(fctpin_session *s, const char *const *names, size_t count)
     {
         const AuxItem *it = find_aux(names[i]);
         if (!it)
-            return s->fail(FCTPIN_E_CAPABILITY,
-                           std::string("aux item '") + (names[i] ? names[i] : "(null)")
-                           + "' not provided by " + fctpin_tester_name());
+            return s->fail(FCTPIN_E_CAPABILITY, "aux item '%s' not provided by %s",
+                           names[i] ? names[i] : "(null)", fctpin_tester_name());
         if (!it->desc.sampleable)
-            return s->fail(FCTPIN_E_CAPABILITY,
-                           std::string("aux item '") + names[i]
-                           + "' is not part of the vector sample (R13)");
+            return s->fail(FCTPIN_E_CAPABILITY, "aux item '%s' is not part of the vector sample (R13)",
+                           names[i]);
         for (const std::string &seen : nm)
             if (seen == names[i])
-                return s->fail(FCTPIN_E_ARG, std::string("sample_aux: duplicate item '")
-                                             + names[i] + "'");
+                return s->fail(FCTPIN_E_ARG, "sample_aux: duplicate item '%s'", names[i]);
         ch.push_back(it->channel);
         nm.emplace_back(names[i]);
     }
@@ -833,7 +993,7 @@ int fctpin_sample_count(fctpin_session *s)
 const char *fctpin_error(const fctpin_session *s)
 {
     if (!s) return g_open_error.c_str();
-    return s->last_error.empty() ? "no error" : s->last_error.c_str();
+    return s->last_error;
 }
 
 void fctpin_close(fctpin_session *s)
@@ -847,6 +1007,8 @@ void fctpin_close(fctpin_session *s)
         }
         else
         {
+            if (s->strobe && fctpin_sync(s, nullptr, nullptr) != FCTPIN_OK)
+                s->log("ERROR: sync release failed at close: %s", fctpin_error(s));
             /* park driven pins at 1, then back to default directions (all
              * fingers inputs) and probe defaults - leave the board as the
              * firmware finds it.  The indicator bits ride along in the
@@ -871,7 +1033,7 @@ void fctpin_close(fctpin_session *s)
     }
     catch (...)
     {
-        /* closing must not throw; the session dies either way */
+        s->log("ERROR: could not restore tester defaults at close");
     }
     delete s;
 }
